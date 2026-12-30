@@ -24,7 +24,7 @@ printf '%s' "$$" > "$LOCK_DIR/pid"
 trap 'rm -rf "$LOCK_DIR"' EXIT
 
 # Give the user a moment to release Super+Ctrl+G so modifiers don't collide
-sleep 0.25
+sleep 0.12
 
 ACTIVE_CLASS="$(hyprctl activewindow -j 2>/dev/null | jq -r '.class // ""' || true)"
 IS_TERMINAL=0
@@ -60,13 +60,13 @@ restore_clipboard() {
 
 # Copy currently highlighted text (works for both mouse & keyboard selection)
 printf '%s' "$SENTINEL" | wl-copy >/dev/null 2>&1 || true
-sleep 0.04
+sleep 0.02
 if [[ "$IS_TERMINAL" -eq 1 ]]; then
   wtype -M ctrl -M shift -k c -m shift -m ctrl 2>/dev/null || true
 else
   wtype -M ctrl -k c -m ctrl 2>/dev/null || true
 fi
-sleep 0.10
+sleep 0.06
 
 TEXT="$(wl-paste --no-newline 2>/dev/null || true)"
 if [[ "$TEXT" == "$SENTINEL" || -z "${TEXT//[[:space:]]/}" ]]; then
@@ -117,6 +117,7 @@ CHANGES_COUNT="$(printf '%s' "$RESULT" | jq -r '.changesCount // 0')"
 jq -nc \
   --arg orig "$ORIG_TRIM" \
   --arg fixed "$OUT_TRIM" \
+  --arg mode "fix" \
   --argjson diff "$DIFF_JSON" \
   --argjson hunks "$HUNKS_JSON" \
   --argjson changesCount "$CHANGES_COUNT" \
@@ -124,7 +125,7 @@ jq -nc \
   --argjson y "$REL_Y" \
   --argjson monW "$MON_W" \
   --argjson monH "$MON_H" \
-  '{orig: $orig, fixed: $fixed, diff: $diff, hunks: $hunks, changesCount: $changesCount, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
+  '{orig: $orig, fixed: $fixed, mode: $mode, diff: $diff, hunks: $hunks, changesCount: $changesCount, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
 
 qs -p "$REVIEW_QML" >/dev/null 2>&1 || true
 
@@ -140,7 +141,7 @@ fi
 # Accepted -> wait a brief beat for focus to return to the editor, then replace inline
 FIXED="${LEAD_WS}${SELECTED_TEXT}${TRAIL_WS}"
 printf '%s' "$FIXED" | wl-copy >/dev/null 2>&1
-sleep 0.10
+sleep 0.05
 
 if [[ "$IS_TERMINAL" -eq 1 ]]; then
   wtype -M ctrl -M shift -k v -m shift -m ctrl 2>/dev/null || true
@@ -149,5 +150,5 @@ else
 fi
 
 # Wait briefly for target app to read clipboard, then restore original clipboard
-sleep 0.22
+sleep 0.15
 restore_clipboard

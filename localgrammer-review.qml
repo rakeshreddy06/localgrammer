@@ -20,8 +20,11 @@ PanelWindow {
 
   property string origText: ""
   property string fixedText: ""
+  property string activeMode: "fix"
+  property bool rechecking: false
+  property string statusError: ""
   property var hunks: []
-  property var hunkStates: ({})   // map changeId -> bool (true = accept new, false = keep orig)
+  property var hunkStates: ({})   // changeId -> bool (true = accept new, false = keep orig)
   property int changeTotal: 0
   property int acceptedCount: 0
   property int focusedChangeId: 0
@@ -29,12 +32,15 @@ PanelWindow {
   property int posY: 300
   property int monW: 1920
   property int monH: 1080
-  readonly property int cardWidth: Math.min(540, Math.max(300, monW - 36))
+  readonly property int cardWidth: Math.min(540, Math.max(320, monW - 36))
   property bool decided: false
+  property string pendingDecisionJson: ""
+
+  readonly property string helperPath: "/home/rakesh/Projects/localgrammer/localgrammer-check.py"
 
   readonly property int clampedX: Math.max(16, Math.min(posX - Math.round(cardWidth / 2), Math.max(16, monW - cardWidth - 16)))
   readonly property int clampedY: {
-    var h = Math.max(150, card.implicitHeight + 16)
+    var h = Math.max(170, card.implicitHeight + 16)
     var below = posY + 24
     if (below + h <= monH - 16) return Math.max(38, below)
     return Math.max(38, posY - h - 18)
@@ -44,7 +50,23 @@ PanelWindow {
   margins.top: clampedY
 
   implicitWidth: cardWidth + 16
-  implicitHeight: Math.max(130, card.implicitHeight + 16)
+  implicitHeight: Math.max(150, card.implicitHeight + 16)
+
+  function loadHunks(loadedHunks) {
+    win.hunks = loadedHunks
+    var st = ({})
+    var count = 0
+    for (var i = 0; i < loadedHunks.length; i++) {
+      if (loadedHunks[i].kind === "change") {
+        st[String(loadedHunks[i].id)] = loadedHunks[i].accepted !== false
+        count++
+      }
+    }
+    win.hunkStates = st
+    win.changeTotal = count
+    win.focusedChangeId = 0
+    win.recomputeAcceptedCount()
+  }
 
   function recomputeAcceptedCount() {
     var n = 0
@@ -74,6 +96,22 @@ PanelWindow {
     recomputeAcceptedCount()
   }
 
+  function switchMode(newMode) {
+    if (decided || rechecking || origText === "") return
+    if (newMode === activeMode && hunks.length > 0) return
+    activeMode = newMode
+    rechecking = true
+    statusError = ""
+    recheckProc.command = [
+      "python3", "-c",
+      "import subprocess, sys; p = subprocess.run(['python3', sys.argv[1], '--source', 'stdin', '--mode', sys.argv[2]], input=sys.argv[3], text=True, capture_output=True); sys.stdout.write(p.stdout)",
+      win.helperPath,
+      newMode,
+      win.origText
+    ]
+    recheckProc.running = true
+  }
+
   function buildFinalText() {
     if (!hunks || hunks.length === 0) return fixedText
     var parts = []
@@ -81,7 +119,6 @@ PanelWindow {
     for (var i = 0; i < hunks.length; i++) {
       var h = hunks[i]
       if (h.kind === "space") {
-        // Avoid doubled spaces when a deletion hunk is accepted
         if (!prevWasDeleted) parts.push(String(h.text || ""))
         prevWasDeleted = false
       } else if (h.kind === "equal") {
@@ -101,6 +138,27 @@ PanelWindow {
     return parts.join("").trim()
   }
 
+  function collectFeedback(choice, finalText) {
+    var acceptedList = []
+    var rejectedList = []
+    for (var i = 0; i < hunks.length; i++) {
+      var h = hunks[i]
+      if (h.kind !== "change") continue
+      var item = { orig: String(h.orig || ""), new: String(h.new || "") }
+      if (choice === "accept" && isHunkAccepted(h.id)) acceptedList.push(item)
+      else rejectedList.push(item)
+    }
+    return JSON.stringify({
+      mode: activeMode,
+      input: origText,
+      suggested: fixedText,
+      final: (choice === "accept") ? finalText : origText,
+      decision: choice,
+      accepted_hunks: acceptedList,
+      rejected_hunks: rejectedList
+    })
+  }
+
   function finish(choice) {
     if (decided) return
     decided = true
@@ -108,11 +166,14 @@ PanelWindow {
     if (choice === "accept" && finalText === origText.trim()) {
       choice = "decline"
     }
-    var payload = JSON.stringify({ decision: choice, text: finalText })
+    pendingDecisionJson = JSON.stringify({ decision: choice, text: finalText })
+    var fbJson = (origText !== "" && fixedText !== "") ? collectFeedback(choice, finalText) : ""
     writeProc.command = [
       "python3", "-c",
-      "import sys; open('/tmp/localgrammer-decision.json', 'w', encoding='utf-8').write(sys.argv[1])",
-      payload
+      "import subprocess, sys; open('/tmp/localgrammer-decision.json', 'w', encoding='utf-8').write(sys.argv[1]); fb = sys.argv[2]; fb and subprocess.run(['python3', sys.argv[3], '--log-feedback'], input=fb, text=True, capture_output=True)",
+      pendingDecisionJson,
+      fbJson,
+      win.helperPath
     ]
     writeProc.running = true
   }
@@ -127,29 +188,39 @@ PanelWindow {
           var data = JSON.parse(this.text)
           win.origText = String(data.orig || "")
           win.fixedText = String(data.fixed || "")
+          win.activeMode = String(data.mode || "fix")
           win.posX = Number(data.x || 500)
           win.posY = Number(data.y || 350)
           win.monW = Number(data.monW || 1920)
           win.monH = Number(data.monH || 1080)
-          var loadedHunks = Array.isArray(data.hunks) ? data.hunks : []
-          win.hunks = loadedHunks
-          var st = ({})
-          var count = 0
-          for (var i = 0; i < loadedHunks.length; i++) {
-            if (loadedHunks[i].kind === "change") {
-              st[String(loadedHunks[i].id)] = loadedHunks[i].accepted !== false
-              count++
-            }
-          }
-          win.hunkStates = st
-          win.changeTotal = count
-          win.focusedChangeId = 0
-          win.recomputeAcceptedCount()
+          win.loadHunks(Array.isArray(data.hunks) ? data.hunks : [])
         } catch (e) {
           win.finish("decline")
         }
       }
     }
+  }
+
+  Process {
+    id: recheckProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        win.rechecking = false
+        try {
+          var res = JSON.parse(this.text)
+          if (res.ok) {
+            win.fixedText = String(res.output || "")
+            win.statusError = ""
+            win.loadHunks(Array.isArray(res.hunks) ? res.hunks : [])
+          } else {
+            win.statusError = String(res.error || "Could not re-check text.")
+          }
+        } catch (e) {
+          win.statusError = "Failed to parse response."
+        }
+      }
+    }
+    onExited: win.rechecking = false
   }
 
   Process {
@@ -165,17 +236,29 @@ PanelWindow {
     Keys.onPressed: function(event) {
       if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
         event.accepted = true
-        win.finish("accept")
+        if (!win.rechecking) win.finish("accept")
       } else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Q) {
         event.accepted = true
         win.finish("decline")
+      } else if (event.key === Qt.Key_1) {
+        event.accepted = true
+        win.switchMode("fix")
+      } else if (event.key === Qt.Key_2) {
+        event.accepted = true
+        win.switchMode("concise")
+      } else if (event.key === Qt.Key_3) {
+        event.accepted = true
+        win.switchMode("polish")
+      } else if (event.key === Qt.Key_4) {
+        event.accepted = true
+        win.switchMode("professional")
       } else if ((event.key === Qt.Key_Right || event.key === Qt.Key_Tab || event.key === Qt.Key_L) && win.changeTotal > 0) {
         event.accepted = true
         win.focusedChangeId = (win.focusedChangeId + 1) % win.changeTotal
       } else if ((event.key === Qt.Key_Left || event.key === Qt.Key_Backtab || event.key === Qt.Key_H) && win.changeTotal > 0) {
         event.accepted = true
         win.focusedChangeId = (win.focusedChangeId - 1 + win.changeTotal) % win.changeTotal
-      } else if (event.key === Qt.Key_Space && win.changeTotal > 0) {
+      } else if (event.key === Qt.Key_Space && win.changeTotal > 0 && !win.rechecking) {
         event.accepted = true
         win.toggleHunk(win.focusedChangeId)
       } else if (event.key === Qt.Key_A && win.changeTotal > 0) {
@@ -219,7 +302,7 @@ PanelWindow {
           }
 
           Rectangle {
-            visible: win.changeTotal > 0
+            visible: win.changeTotal > 0 && !win.rechecking
             height: 18
             width: countLbl.implicitWidth + 12
             radius: 9
@@ -238,10 +321,18 @@ PanelWindow {
             }
           }
 
+          Text {
+            visible: win.rechecking
+            textFormat: Text.PlainText
+            text: "Updating…"
+            color: "#7dd3fc"
+            font.pixelSize: 11
+          }
+
           Item { Layout.fillWidth: true }
 
           Text {
-            visible: win.changeTotal > 1
+            visible: win.changeTotal > 1 && !win.rechecking
             textFormat: Text.PlainText
             text: "All"
             color: allMouse.containsMouse ? "#86efac" : "#94a3b8"
@@ -257,7 +348,7 @@ PanelWindow {
           }
 
           Text {
-            visible: win.changeTotal > 1
+            visible: win.changeTotal > 1 && !win.rechecking
             textFormat: Text.PlainText
             text: "•"
             color: "#475569"
@@ -265,7 +356,7 @@ PanelWindow {
           }
 
           Text {
-            visible: win.changeTotal > 1
+            visible: win.changeTotal > 1 && !win.rechecking
             textFormat: Text.PlainText
             text: "None"
             color: noneMouse.containsMouse ? "#fca5a5" : "#94a3b8"
@@ -280,6 +371,64 @@ PanelWindow {
           }
         }
 
+        // Mode switcher pills (keys 1–4 or click)
+        Row {
+          width: parent.width
+          spacing: 6
+
+          Repeater {
+            model: [
+              { id: "fix", key: "1", label: "Fix" },
+              { id: "concise", key: "2", label: "Concise" },
+              { id: "polish", key: "3", label: "Polish" },
+              { id: "professional", key: "4", label: "Pro" }
+            ]
+
+            Rectangle {
+              readonly property bool selected: win.activeMode === modelData.id
+              height: 22
+              width: modeTxt.implicitWidth + 16
+              radius: 11
+              color: selected
+                ? Qt.rgba(56 / 255, 189 / 255, 248 / 255, 0.24)
+                : (modeMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
+              border.width: 1
+              border.color: selected
+                ? Qt.rgba(56 / 255, 189 / 255, 248 / 255, 0.65)
+                : Qt.rgba(148 / 255, 163 / 255, 184 / 255, 0.18)
+
+              Text {
+                id: modeTxt
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: modelData.key + " " + modelData.label
+                color: selected ? "#e0f2fe" : "#94a3b8"
+                font.pixelSize: 11
+                font.bold: selected
+              }
+
+              MouseArea {
+                id: modeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: win.switchMode(modelData.id)
+              }
+            }
+          }
+        }
+
+        // Error text (if mode re-check fails)
+        Text {
+          visible: win.statusError !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: win.statusError
+          color: "#fca5a5"
+          font.pixelSize: 11
+        }
+
         // Interactive per-hunk inline diff (click or Space to toggle each change!)
         Rectangle {
           visible: win.hunks.length > 0
@@ -289,6 +438,7 @@ PanelWindow {
           color: Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.90)
           border.width: 1
           border.color: Qt.rgba(148 / 255, 163 / 255, 184 / 255, 0.24)
+          opacity: win.rechecking ? 0.55 : 1.0
           clip: true
 
           Flickable {
@@ -318,7 +468,6 @@ PanelWindow {
                   width: isChange ? hunkBox.width : plainTok.implicitWidth
                   height: isChange ? hunkBox.height : (plainTok.implicitHeight + 6)
 
-                  // Unchanged text
                   Text {
                     id: plainTok
                     visible: !parent.isChange && !parent.isSpace
@@ -329,7 +478,6 @@ PanelWindow {
                     font.pixelSize: 13
                   }
 
-                  // Clickable change hunk pill (toggles Apply vs Keep Original)
                   Rectangle {
                     id: hunkBox
                     visible: parent.isChange
@@ -406,7 +554,7 @@ PanelWindow {
 
         // Live preview of the exact final sentence that will be pasted
         Rectangle {
-          visible: win.hunks.length > 0
+          visible: win.hunks.length > 0 && win.changeTotal > 0
           width: parent.width
           height: previewText.implicitHeight + 10
           radius: 6
@@ -426,6 +574,15 @@ PanelWindow {
           }
         }
 
+        // No changes message when switching to a mode that keeps text identical
+        Text {
+          visible: !win.rechecking && win.changeTotal === 0 && win.statusError === ""
+          textFormat: Text.PlainText
+          text: "No changes needed in this mode — try 2–4 for rewrites."
+          color: "#86efac"
+          font.pixelSize: 12
+        }
+
         // Action row
         RowLayout {
           width: parent.width
@@ -433,7 +590,7 @@ PanelWindow {
 
           Text {
             textFormat: Text.PlainText
-            text: "Click word / ←→ + Space to toggle"
+            text: "1–4 mode • ←→ + Space toggle"
             color: "#64748b"
             font.pixelSize: 10
           }
@@ -470,7 +627,7 @@ PanelWindow {
             height: 28
             width: acceptTxt.implicitWidth + 20
             radius: 8
-            color: win.acceptedCount === 0
+            color: (win.acceptedCount === 0 || win.rechecking)
               ? Qt.rgba(148 / 255, 163 / 255, 184 / 255, 0.25)
               : (acceptMouse.containsMouse ? "#4ade80" : "#22c55e")
 
@@ -483,7 +640,7 @@ PanelWindow {
                 : (win.acceptedCount === win.changeTotal
                     ? "Apply all (Enter)"
                     : "Apply " + win.acceptedCount + " (Enter)")
-              color: win.acceptedCount === 0 ? "#cbd5e1" : "#052e16"
+              color: (win.acceptedCount === 0 || win.rechecking) ? "#cbd5e1" : "#052e16"
               font.pixelSize: 12
               font.bold: true
             }
@@ -493,7 +650,7 @@ PanelWindow {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: win.finish(win.acceptedCount === 0 ? "decline" : "accept")
+              onClicked: if (!win.rechecking) win.finish(win.acceptedCount === 0 ? "decline" : "accept")
             }
           }
         }

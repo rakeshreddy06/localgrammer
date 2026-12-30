@@ -39,9 +39,10 @@ Alongside the inline review workflow, `localgrammer` also includes an **Omarchy 
 | `train_gemma_colab_cli.py` | Headless CLI training script used via `colab` CLI. |
 | `merge_lora.py` | Pure CPU LoRA merger (`W + (alpha / r) * (B @ A)`) for merging PEFT adapters (`adapter_model.safetensors`) into base `unsloth/gemma-3-1b-it` without a GPU. |
 | `v2_eval_summary.json` | Saved Before vs. After evaluation metrics from the completed v2 L4 training run. |
-| `localgrammer-check.py` | Python CLI bridge reading Wayland selection/clipboard/stdin and calling `http://127.0.0.1:8089/v1/chat/completions` (configurable via `LOCALGRAMMER_API_URL` and `LOCALGRAMMER_MODEL`). |
-| `localgrammer-inline.sh` | Hyprland hotkey driver: captures selection via PID-guarded lock dir (so background `wl-copy` never holds a flock FD), calls Gemma, launches the review chip, pastes inline on Accept, and restores your original clipboard. |
-| `localgrammer-review.qml` | Standalone Quickshell `WlrLayershell` overlay chip placed near the cursor showing ~~original~~ vs. suggested text with `Enter`/`Tab` to Accept and `Esc` to Decline (works even under Do Not Disturb). |
+| `localgrammer-check.py` | Python CLI bridge reading Wayland selection/clipboard/stdin, auto-starting `llama-server` on demand, computing word/punctuation diffs & selectable edit hunks, and logging local Accept/Reject feedback. |
+| `localgrammer-server.py` | On-demand `llama-server` lifecycle manager with a **15-minute idle shutdown watchdog** (`--ensure`, `--status`, `--stop`) to save RAM and battery. |
+| `localgrammer-inline.sh` | Hyprland hotkey driver: captures selection (PID-guarded lock dir, clipboard backup/restore, trimmed latency), launches the review chip, and pastes only accepted changes inline. |
+| `localgrammer-review.qml` | Standalone Quickshell `WlrLayershell` overlay chip with **per-hunk selective Accept/Reject**, live `Result:` preview, and **in-chip mode switcher** (`1 Fix`, `2 Concise`, `3 Polish`, `4 Pro`). |
 | `localgrammer-tip.sh` | Optional notification-toast variant using `omarchy-notification-send`. |
 | `omarchy-plugin/` | Snapshot of the installed Omarchy bar widget (`manifest.json`, `BarWidget.qml`, `i18n/en.json`). |
 
@@ -100,7 +101,14 @@ Measured via `localgrammer-check.py` against `llama-server -c 2048 -t 8 --cache-
 
 ## Setup & Usage (Omarchy / Hyprland)
 
-### 1. Start the local inference server
+### 1. On-demand inference server (auto-starts & unloads after 15 min idle)
+`localgrammer-check.py` automatically calls `localgrammer-server.py --ensure` on your first request — no manual daemon required! You can inspect or stop it anytime:
+```bash
+python3 localgrammer-server.py --status
+python3 localgrammer-server.py --stop
+```
+
+Or run `llama-server` manually:
 ```bash
 ~/.local/bin/llama-server \
   -m ~/Models/localgrammer-gemma-v2-Q4_K_M.gguf \
@@ -126,11 +134,16 @@ hyprctl reload
 ```
 
 ### 4. Use it
-1. Highlight any text in any app (browser, editor, chat, terminal).
+1. Highlight any text in any app (browser, editor, chat, terminal) — or copy it first.
 2. Press **`Super + Ctrl + G`**.
-3. Review ~~original~~ vs. suggested fix in the floating chip:
-   - **`Enter` / `Tab` / click Accept** → replaces the highlighted text inline.
-   - **`Esc` / click Decline** → closes without touching your text.
+3. Review the interactive word/punctuation diff chip right near your cursor:
+   - **`1` / `2` / `3` / `4`** (or click pills) — switch live between **Fix**, **Concise**, **Polish**, and **Pro**.
+   - **Click any change pill** (or **`←`/`→` + `Space`**) — toggle individual edits between **Apply ✓** and **Keep original ✕**.
+   - **`A` / `D`** — select all or none.
+   - **`Enter`** — paste **only** your accepted changes inline.
+   - **`Esc`** — cancel without touching your text.
+
+Every Accept/Reject decision is logged **100% locally** to `~/.local/state/localgrammer/feedback.jsonl` so future v3 LoRA runs can learn directly from your preferences.
 
 ### Key Engineering Lessons Learned
 - **Never use `flock` FD inheritance around `wl-copy`**: `wl-copy` forks a background daemon that keeps the Wayland clipboard alive and inherits open file descriptors, permanently blocking future runs. Use an atomic PID-guarded `mkdir` lock instead.

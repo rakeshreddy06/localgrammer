@@ -14,8 +14,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 DEFAULT_API_URL = os.environ.get(
     "LOCALGRAMMER_API_URL", "http://127.0.0.1:8089/v1/chat/completions"
@@ -24,6 +26,10 @@ DEFAULT_MODEL = os.environ.get("LOCALGRAMMER_MODEL", "localgrammer")
 MAX_INPUT_CHARS = 4000
 MAX_RESPONSE_BYTES = 128 * 1024
 TIMEOUT_SECONDS = 25
+SCRIPT_DIR = Path(__file__).resolve().parent
+SERVER_MANAGER = SCRIPT_DIR / "localgrammer-server.py"
+STATE_DIR = Path.home() / ".local" / "state" / "localgrammer"
+FEEDBACK_FILE = STATE_DIR / "feedback.jsonl"
 
 SYSTEM_PROMPT = (
     "You are a concise, precise writing editor. Follow the editing instruction "
@@ -228,15 +234,67 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
 
+def ensure_server_running(api_url: str) -> tuple[bool, str]:
+    """Auto-start managed local llama-server if pointing to localhost:8089 and offline."""
+    if check_health(api_url):
+        if SERVER_MANAGER.exists() and "127.0.0.1:8089" in api_url:
+            try:
+                subprocess.run(
+                    [sys.executable, str(SERVER_MANAGER), "--touch"],
+                    capture_output=True,
+                    timeout=2,
+                    check=False,
+                )
+            except Exception:
+                pass
+        return True, ""
+
+    if not SERVER_MANAGER.exists() or "127.0.0.1:8089" not in api_url:
+        return False, "Local model server offline"
+
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(SERVER_MANAGER), "--ensure"],
+            capture_output=True,
+            text=True,
+            timeout=25,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return True, ""
+        info = json.loads(proc.stdout) if proc.stdout.strip() else {}
+        return False, str(info.get("message") or "Could not start local model server")
+    except Exception as exc:
+        return False, f"Could not start local model server: {exc}"
+
+
+def append_feedback(raw_json: str) -> None:
+    """Append an Accept/Reject review event locally for future v3 personalization."""
+    record = json.loads(raw_json)
+    record["ts"] = round(time.time(), 3)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(FEEDBACK_FILE, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="localgrammer helper")
     parser.add_argument("--mode", choices=sorted(MODES.keys()), default="fix")
     parser.add_argument("--source", choices=["selection", "clipboard", "stdin"], default="clipboard")
     parser.add_argument("--health", action="store_true", help="Only check if local server is online")
     parser.add_argument("--copy-output", action="store_true", help="Copy corrected text to clipboard")
+    parser.add_argument("--no-autostart", action="store_true", help="Do not auto-start llama-server if offline")
+    parser.add_argument("--log-feedback", action="store_true", help="Append feedback JSON from stdin to local JSONL")
     parser.add_argument("--api-url", default=DEFAULT_API_URL)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     args = parser.parse_args()
+
+    if args.log_feedback:
+        raw = sys.stdin.read(64 * 1024).strip()
+        if raw:
+            append_feedback(raw)
+        emit({"ok": True})
+        return 0
 
     if args.health:
         online = check_health(args.api_url)
@@ -263,6 +321,23 @@ def main() -> int:
 
     if len(text) > MAX_INPUT_CHARS:
         text = text[:MAX_INPUT_CHARS]
+
+    if not args.no_autostart:
+        srv_ok, srv_err = ensure_server_running(args.api_url)
+        if not srv_ok:
+            emit({
+                "ok": False,
+                "online": False,
+                "mode": args.mode,
+                "input": text,
+                "output": "",
+                "diff": [],
+                "hunks": [],
+                "changesCount": 0,
+                "copied": False,
+                "error": srv_err,
+            })
+            return 0
 
     ok, output, err = call_local_llm(text, args.mode, args.api_url, args.model)
     copied = False
