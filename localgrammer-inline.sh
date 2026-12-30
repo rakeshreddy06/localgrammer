@@ -7,7 +7,7 @@ exec 2>>/tmp/localgrammer-inline.log
 HELPER="/home/rakesh/Projects/localgrammer/localgrammer-check.py"
 REVIEW_QML="/home/rakesh/Projects/localgrammer/localgrammer-review.qml"
 REVIEW_JSON="/tmp/localgrammer-review.json"
-DECISION_FILE="/tmp/localgrammer-decision.txt"
+DECISION_FILE="/tmp/localgrammer-decision.json"
 LOCK_DIR="/tmp/localgrammer-inline.lock.d"
 SENTINEL="__LOCALGRAMMER_SENTINEL_$$__"
 
@@ -109,33 +109,36 @@ if [[ "$ORIG_TRIM" == "$OUT_TRIM" ]]; then
   exit 0
 fi
 
-# Show compact inline Accept / Decline review chip right near cursor with word diffs
+# Show compact inline per-hunk Accept / Reject review chip right near cursor
 rm -f "$DECISION_FILE"
 DIFF_JSON="$(printf '%s' "$RESULT" | jq -c '.diff // []')"
+HUNKS_JSON="$(printf '%s' "$RESULT" | jq -c '.hunks // []')"
 CHANGES_COUNT="$(printf '%s' "$RESULT" | jq -r '.changesCount // 0')"
 jq -nc \
   --arg orig "$ORIG_TRIM" \
   --arg fixed "$OUT_TRIM" \
   --argjson diff "$DIFF_JSON" \
+  --argjson hunks "$HUNKS_JSON" \
   --argjson changesCount "$CHANGES_COUNT" \
   --argjson x "$REL_X" \
   --argjson y "$REL_Y" \
   --argjson monW "$MON_W" \
   --argjson monH "$MON_H" \
-  '{orig: $orig, fixed: $fixed, diff: $diff, changesCount: $changesCount, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
+  '{orig: $orig, fixed: $fixed, diff: $diff, hunks: $hunks, changesCount: $changesCount, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
 
 qs -p "$REVIEW_QML" >/dev/null 2>&1 || true
 
-DECISION="$(cat "$DECISION_FILE" 2>/dev/null || echo 'decline')"
+DECISION="$(jq -r '.decision // "decline"' "$DECISION_FILE" 2>/dev/null || echo 'decline')"
+SELECTED_TEXT="$(jq -r '.text // ""' "$DECISION_FILE" 2>/dev/null || echo '')"
 rm -f "$DECISION_FILE" "$REVIEW_JSON"
 
-if [[ "$DECISION" != "accept" ]]; then
+if [[ "$DECISION" != "accept" || -z "$SELECTED_TEXT" ]]; then
   restore_clipboard
   exit 0
 fi
 
 # Accepted -> wait a brief beat for focus to return to the editor, then replace inline
-FIXED="${LEAD_WS}${OUT_TRIM}${TRAIL_WS}"
+FIXED="${LEAD_WS}${SELECTED_TEXT}${TRAIL_WS}"
 printf '%s' "$FIXED" | wl-copy >/dev/null 2>&1
 sleep 0.10
 

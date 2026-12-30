@@ -125,37 +125,103 @@ def call_local_llm(text: str, mode: str, api_url: str, model: str) -> tuple[bool
         return False, "", "Could not parse model response."
 
 
-def compute_word_diff(orig: str, fixed: str) -> tuple[list[dict[str, str]], int]:
-    """Compute crisp word & punctuation-level inline diff tokens."""
-    # Separate words (including contractions like don't) from punctuation so
-    # changes like "micer." -> "micer?" highlight only "." -> "?".
+def compute_word_diff(orig: str, fixed: str) -> tuple[list[dict[str, str]], list[dict], int]:
+    """Compute word & punctuation-level diff tokens plus selectable edit hunks."""
+    orig_s = orig.strip()
+    fixed_s = fixed.strip()
     token_re = re.compile(r"\w+(?:'\w+)*|[^\w\s]")
-    orig_toks = token_re.findall(orig.strip())
-    fixed_toks = token_re.findall(fixed.strip())
+
+    orig_matches = list(token_re.finditer(orig_s))
+    fixed_matches = list(token_re.finditer(fixed_s))
+    orig_toks = [m.group(0) for m in orig_matches]
+    fixed_toks = [m.group(0) for m in fixed_matches]
+
     matcher = difflib.SequenceMatcher(a=orig_toks, b=fixed_toks, autojunk=False)
     tokens: list[dict[str, str]] = []
+    hunks: list[dict] = []
     changes_count = 0
 
+    def slice_orig(i1: int, i2: int) -> str:
+        if i1 >= i2:
+            return ""
+        return orig_s[orig_matches[i1].start():orig_matches[i2 - 1].end()]
+
+    def slice_fixed(j1: int, j2: int) -> str:
+        if j1 >= j2:
+            return ""
+        return fixed_s[fixed_matches[j1].start():fixed_matches[j2 - 1].end()]
+
+    def gap_before_orig(idx: int) -> str:
+        if idx <= 0 or idx >= len(orig_matches):
+            return ""
+        return orig_s[orig_matches[idx - 1].end():orig_matches[idx].start()]
+
+    def gap_before_fixed(idx: int) -> str:
+        if idx <= 0 or idx >= len(fixed_matches):
+            return ""
+        return fixed_s[fixed_matches[idx - 1].end():fixed_matches[idx].start()]
+
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        # Preserve original inter-token whitespace before every opcode segment
+        if hunks:
+            if tag == "insert":
+                ws = gap_before_fixed(j1)
+            else:
+                ws = gap_before_orig(i1)
+            if ws:
+                hunks.append({"kind": "space", "text": ws})
+
         if tag == "equal":
             for w in orig_toks[i1:i2]:
                 tokens.append({"op": "equal", "text": w})
+            hunks.append({"kind": "equal", "text": slice_orig(i1, i2)})
         elif tag == "delete":
-            changes_count += 1
-            for w in orig_toks[i1:i2]:
+            d_toks = orig_toks[i1:i2]
+            for w in d_toks:
                 tokens.append({"op": "del", "text": w})
+            hunks.append({
+                "kind": "change",
+                "id": changes_count,
+                "orig": slice_orig(i1, i2),
+                "new": "",
+                "delToks": d_toks,
+                "insToks": [],
+                "accepted": True,
+            })
+            changes_count += 1
         elif tag == "insert":
-            changes_count += 1
-            for w in fixed_toks[j1:j2]:
+            i_toks = fixed_toks[j1:j2]
+            for w in i_toks:
                 tokens.append({"op": "ins", "text": w})
+            hunks.append({
+                "kind": "change",
+                "id": changes_count,
+                "orig": "",
+                "new": slice_fixed(j1, j2),
+                "delToks": [],
+                "insToks": i_toks,
+                "accepted": True,
+            })
+            changes_count += 1
         elif tag == "replace":
-            changes_count += 1
-            for w in orig_toks[i1:i2]:
+            d_toks = orig_toks[i1:i2]
+            i_toks = fixed_toks[j1:j2]
+            for w in d_toks:
                 tokens.append({"op": "del", "text": w})
-            for w in fixed_toks[j1:j2]:
+            for w in i_toks:
                 tokens.append({"op": "ins", "text": w})
+            hunks.append({
+                "kind": "change",
+                "id": changes_count,
+                "orig": slice_orig(i1, i2),
+                "new": slice_fixed(j1, j2),
+                "delToks": d_toks,
+                "insToks": i_toks,
+                "accepted": True,
+            })
+            changes_count += 1
 
-    return tokens, changes_count
+    return tokens, hunks, changes_count
 
 
 def emit(payload: dict) -> None:
@@ -201,9 +267,10 @@ def main() -> int:
     ok, output, err = call_local_llm(text, args.mode, args.api_url, args.model)
     copied = False
     diff_tokens: list[dict[str, str]] = []
+    hunks: list[dict] = []
     changes_count = 0
     if ok:
-        diff_tokens, changes_count = compute_word_diff(text, output)
+        diff_tokens, hunks, changes_count = compute_word_diff(text, output)
         if args.copy_output:
             copied = copy_to_clipboard(output)
 
@@ -214,6 +281,7 @@ def main() -> int:
         "input": text,
         "output": output,
         "diff": diff_tokens,
+        "hunks": hunks,
         "changesCount": changes_count,
         "copied": copied,
         "error": err,
