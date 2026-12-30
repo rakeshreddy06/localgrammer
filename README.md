@@ -40,7 +40,7 @@ Alongside the inline review workflow, `localgrammer` also includes an **Omarchy 
 | `merge_lora.py` | Pure CPU LoRA merger (`W + (alpha / r) * (B @ A)`) for merging PEFT adapters (`adapter_model.safetensors`) into base `unsloth/gemma-3-1b-it` without a GPU. |
 | `v2_eval_summary.json` | Saved Before vs. After evaluation metrics from the completed v2 L4 training run. |
 | `localgrammer-check.py` | Python CLI bridge reading Wayland selection/clipboard/stdin, auto-starting `llama-server` on demand, computing word/punctuation diffs & selectable edit hunks, and logging local Accept/Reject feedback. |
-| `localgrammer-server.py` | On-demand `llama-server` lifecycle manager with a **15-minute idle shutdown watchdog** (`--ensure`, `--status`, `--stop`) to save RAM and battery. |
+| `localgrammer-server.py` | On-demand `llama-server` lifecycle manager with a **5-minute idle shutdown watchdog** (`--ensure`, `--status`, `--stop`) to save RAM and battery. |
 | `localgrammer-inline.sh` | Hyprland hotkey driver: captures selection (PID-guarded lock dir, clipboard backup/restore, trimmed latency), launches the review chip, and pastes only accepted changes inline. |
 | `localgrammer-review.qml` | Standalone Quickshell `WlrLayershell` overlay chip with **per-hunk selective Accept/Reject**, live `Result:` preview, and **in-chip mode switcher** (`1 Fix`, `2 Concise`, `3 Polish`, `4 Pro`). |
 | `localgrammer-tip.sh` | Optional notification-toast variant using `omarchy-notification-send`. |
@@ -101,7 +101,7 @@ Measured via `localgrammer-check.py` against `llama-server -c 2048 -t 8 --cache-
 
 ## Setup & Usage (Omarchy / Hyprland)
 
-### 1. On-demand inference server (auto-starts & unloads after 15 min idle)
+### 1. On-demand inference server (auto-starts & unloads after 5 min idle)
 `localgrammer-check.py` automatically calls `localgrammer-server.py --ensure` on your first request — no manual daemon required! You can inspect or stop it anytime:
 ```bash
 python3 localgrammer-server.py --status

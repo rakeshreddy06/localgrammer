@@ -2,7 +2,7 @@
 """On-demand lifecycle manager for localgrammer's llama-server.
 
 Automatically starts llama-server on first request and cleanly stops it
-after IDLE_TIMEOUT_SECONDS (default 15 minutes) of inactivity to save
+after IDLE_TIMEOUT_SECONDS (default 5 minutes) of inactivity to save
 RAM and battery on laptops.
 """
 
@@ -32,7 +32,7 @@ LLAMA_SERVER = os.environ.get(
 )
 THREADS = int(os.environ.get("LOCALGRAMMER_THREADS", "8"))
 CTX_SIZE = int(os.environ.get("LOCALGRAMMER_CTX", "2048"))
-IDLE_TIMEOUT_SECONDS = int(os.environ.get("LOCALGRAMMER_IDLE_SECONDS", str(15 * 60)))
+IDLE_TIMEOUT_SECONDS = int(os.environ.get("LOCALGRAMMER_IDLE_SECONDS", str(5 * 60)))
 
 STATE_DIR = Path.home() / ".local" / "state" / "localgrammer"
 PID_FILE = STATE_DIR / "llama-server.pid"
