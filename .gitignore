@@ -1,0 +1,27 @@
+# Python environments & caches
+.venv*/
+__pycache__/
+*.pyc
+*.pyo
+
+# Large model weights, LoRA adapters, checkpoints & archives
+adapters/
+base_gemma3/
+merged_*/
+checkpoints*/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.zip
+*.tar.gz
+
+# Cloned helper tool (nested git repo)
+llama_cpp_conv/
+
+# Runtime logs, locks & temp files
+*.log
+*.lock
+*.lock.d/
+.DS_Store

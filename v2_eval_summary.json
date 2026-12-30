@@ -1,0 +1,26 @@
+{
+  "model_name": "unsloth/gemma-3-1b-it",
+  "lora_r": 32,
+  "lora_alpha": 64,
+  "train_examples": 103554,
+  "identity_ratio": 0.18,
+  "response_only_loss": true,
+  "baseline": {
+    "gleu": 28.18,
+    "bleu": 67.07,
+    "overcorrection_pct": 100.0
+  },
+  "after_v2": {
+    "gleu": 41.19,
+    "bleu": 81.96,
+    "overcorrection_pct": 52.0
+  },
+  "train_metrics": {
+    "train_runtime": 2489.2753,
+    "train_samples_per_second": 41.6,
+    "train_steps_per_second": 2.6,
+    "total_flos": 5.119167209819213e+16,
+    "train_loss": 0.5046690925092504,
+    "epoch": 1.0
+  }
+}

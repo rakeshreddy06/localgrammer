@@ -1,0 +1,23 @@
+{
+  "tooltip": "localgrammer — click to check clipboard or selection",
+  "title": "localgrammer",
+  "status.online": "Model online",
+  "status.offline": "Model offline (port 8089)",
+  "status.checking": "Checking…",
+  "mode.fix": "Fix",
+  "mode.concise": "Concise",
+  "mode.polish": "Polish",
+  "mode.professional": "Pro",
+  "action.check": "Check Clipboard",
+  "action.checkSelection": "Check Selection",
+  "action.copy": "Copy Fix",
+  "action.copied": "Copied",
+  "action.clear": "Clear",
+  "action.autoOn": "Auto: On",
+  "action.autoOff": "Auto: Off",
+  "status.suggestion": "Fix ready",
+  "label.original": "Original",
+  "label.suggested": "Suggested",
+  "empty.hint": "Copy or select text, then click Check to run your offline Gemma editor.",
+  "offline.hint": "Start llama-server on port 8089 once your Colab GGUF finishes exporting."
+}

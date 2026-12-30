@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "rakesh.localgrammer",
+  "name": "localgrammer",
+  "version": "1.0.0",
+  "author": "rakesh",
+  "description": "Offline grammar and rewrite popup powered by your local fine-tuned Gemma GGUF",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "localgrammer",
+    "description": "Offline grammar and rewrite popup powered by your local fine-tuned Gemma GGUF",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
