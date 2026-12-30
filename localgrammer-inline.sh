@@ -23,7 +23,7 @@ fi
 printf '%s' "$$" > "$LOCK_DIR/pid"
 trap 'rm -rf "$LOCK_DIR"' EXIT
 
-# Give the user a moment to release Super+Ctrl+G so modifiers don't collide
+# Give the user a moment to release Alt+G so modifiers don't collide
 sleep 0.12
 
 ACTIVE_CLASS="$(hyprctl activewindow -j 2>/dev/null | jq -r '.class // ""' || true)"

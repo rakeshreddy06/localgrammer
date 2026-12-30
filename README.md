@@ -10,7 +10,7 @@
 
 ```text
 Highlighted text (any app on Omarchy)
-        │  Super + Ctrl + G
+        │  Alt + G
         ▼
 localgrammer-inline.sh  ──  copies selection (backs up & restores clipboard)
         │
@@ -126,7 +126,7 @@ omarchy bar put rakesh.localgrammer --section right
 ### 3. Bind the inline Accept/Decline hotkey (`~/.config/hypr/bindings.lua`)
 ```lua
 -- localgrammer inline fix (shows Accept/Decline chip near cursor)
-o.bind("SUPER + CTRL + G", "localgrammer inline fix", "/path/to/localgrammer-inline.sh")
+o.bind("ALT + G", "localgrammer inline fix", "/path/to/localgrammer-inline.sh")
 ```
 Then reload Hyprland:
 ```bash
@@ -135,7 +135,7 @@ hyprctl reload
 
 ### 4. Use it
 1. Highlight any text in any app (browser, editor, chat, terminal) — or copy it first.
-2. Press **`Super + Ctrl + G`**.
+2. Press **`Alt + G`**.
 3. Review the interactive word/punctuation diff chip right near your cursor:
    - **`1` / `2` / `3` / `4`** (or click pills) — switch live between **Fix**, **Concise**, **Polish**, and **Pro**.
    - **Click any change pill** (or **`←`/`→` + `Space`**) — toggle individual edits between **Apply ✓** and **Keep original ✕**.
