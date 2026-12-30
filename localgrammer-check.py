@@ -38,10 +38,10 @@ SYSTEM_PROMPT = (
 )
 
 MODES = {
-    "fix": "Fix grammatical errors in this sentence",
-    "concise": "Make this sentence more concise",
+    "fix": "Fix grammar, spelling, capitalization, and punctuation errors in this text",
+    "concise": "Make this text more concise",
     "polish": "Make this text clearer and smoother while preserving meaning",
-    "professional": "Make this sentence sound more professional",
+    "professional": "Make this text sound more professional",
 }
 
 
