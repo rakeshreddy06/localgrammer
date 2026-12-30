@@ -8,8 +8,10 @@ and sends it to a local llama.cpp / Ollama OpenAI-compatible endpoint.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -123,6 +125,39 @@ def call_local_llm(text: str, mode: str, api_url: str, model: str) -> tuple[bool
         return False, "", "Could not parse model response."
 
 
+def compute_word_diff(orig: str, fixed: str) -> tuple[list[dict[str, str]], int]:
+    """Compute crisp word & punctuation-level inline diff tokens."""
+    # Separate words (including contractions like don't) from punctuation so
+    # changes like "micer." -> "micer?" highlight only "." -> "?".
+    token_re = re.compile(r"\w+(?:'\w+)*|[^\w\s]")
+    orig_toks = token_re.findall(orig.strip())
+    fixed_toks = token_re.findall(fixed.strip())
+    matcher = difflib.SequenceMatcher(a=orig_toks, b=fixed_toks, autojunk=False)
+    tokens: list[dict[str, str]] = []
+    changes_count = 0
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for w in orig_toks[i1:i2]:
+                tokens.append({"op": "equal", "text": w})
+        elif tag == "delete":
+            changes_count += 1
+            for w in orig_toks[i1:i2]:
+                tokens.append({"op": "del", "text": w})
+        elif tag == "insert":
+            changes_count += 1
+            for w in fixed_toks[j1:j2]:
+                tokens.append({"op": "ins", "text": w})
+        elif tag == "replace":
+            changes_count += 1
+            for w in orig_toks[i1:i2]:
+                tokens.append({"op": "del", "text": w})
+            for w in fixed_toks[j1:j2]:
+                tokens.append({"op": "ins", "text": w})
+
+    return tokens, changes_count
+
+
 def emit(payload: dict) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
@@ -165,8 +200,12 @@ def main() -> int:
 
     ok, output, err = call_local_llm(text, args.mode, args.api_url, args.model)
     copied = False
-    if ok and args.copy_output:
-        copied = copy_to_clipboard(output)
+    diff_tokens: list[dict[str, str]] = []
+    changes_count = 0
+    if ok:
+        diff_tokens, changes_count = compute_word_diff(text, output)
+        if args.copy_output:
+            copied = copy_to_clipboard(output)
 
     emit({
         "ok": ok,
@@ -174,6 +213,8 @@ def main() -> int:
         "mode": args.mode,
         "input": text,
         "output": output,
+        "diff": diff_tokens,
+        "changesCount": changes_count,
         "copied": copied,
         "error": err,
     })

@@ -109,16 +109,20 @@ if [[ "$ORIG_TRIM" == "$OUT_TRIM" ]]; then
   exit 0
 fi
 
-# Show compact inline Accept / Decline review chip right near cursor
+# Show compact inline Accept / Decline review chip right near cursor with word diffs
 rm -f "$DECISION_FILE"
+DIFF_JSON="$(printf '%s' "$RESULT" | jq -c '.diff // []')"
+CHANGES_COUNT="$(printf '%s' "$RESULT" | jq -r '.changesCount // 0')"
 jq -nc \
   --arg orig "$ORIG_TRIM" \
   --arg fixed "$OUT_TRIM" \
+  --argjson diff "$DIFF_JSON" \
+  --argjson changesCount "$CHANGES_COUNT" \
   --argjson x "$REL_X" \
   --argjson y "$REL_Y" \
   --argjson monW "$MON_W" \
   --argjson monH "$MON_H" \
-  '{orig: $orig, fixed: $fixed, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
+  '{orig: $orig, fixed: $fixed, diff: $diff, changesCount: $changesCount, x: $x, y: $y, monW: $monW, monH: $monH}' > "$REVIEW_JSON"
 
 qs -p "$REVIEW_QML" >/dev/null 2>&1 || true
 

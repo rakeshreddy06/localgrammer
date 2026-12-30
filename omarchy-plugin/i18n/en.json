@@ -17,6 +17,7 @@
   "action.autoOff": "Auto: Off",
   "status.suggestion": "Fix ready",
   "label.original": "Original",
+  "label.diff": "Changes",
   "label.suggested": "Suggested",
   "empty.hint": "Copy or select text, then click Check to run your offline Gemma editor.",
   "offline.hint": "Start llama-server on port 8089 once your Colab GGUF finishes exporting."

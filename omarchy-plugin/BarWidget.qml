@@ -21,6 +21,8 @@ BarWidget {
   property string activeMode: "fix"
   property string sourceText: ""
   property string resultText: ""
+  property var diffTokens: []
+  property int changesCount: 0
   property string errorText: ""
   property string lastCheckedText: ""
 
@@ -105,6 +107,8 @@ BarWidget {
   function clearAll() {
     sourceText = ""
     resultText = ""
+    diffTokens = []
+    changesCount = 0
     errorText = ""
     justCopied = false
     hasSuggestion = false
@@ -194,10 +198,14 @@ BarWidget {
           if (parsed.ok) {
             var nextOut = String(parsed.output || "")
             root.resultText = nextOut
+            root.diffTokens = Array.isArray(parsed.diff) ? parsed.diff : []
+            root.changesCount = Number(parsed.changesCount || 0)
             root.errorText = ""
             root.hasSuggestion = (nextOut !== "" && nextOut.trim() !== root.sourceText.trim())
           } else {
             root.resultText = ""
+            root.diffTokens = []
+            root.changesCount = 0
             root.hasSuggestion = false
             root.errorText = String(parsed.error || "")
           }
@@ -447,9 +455,84 @@ BarWidget {
         font.pixelSize: Style.font.caption
       }
 
-      // Original preview
+      // Word-level inline diff
       Rectangle {
-        visible: root.sourceText !== ""
+        visible: root.diffTokens.length > 0 && root.hasSuggestion
+        width: parent.width
+        height: diffCardCol.implicitHeight + Style.space(14)
+        radius: Style.space(8)
+        color: Qt.rgba(1, 1, 1, 0.05)
+        border.width: 1
+        border.color: Qt.rgba(148 / 255, 163 / 255, 184 / 255, 0.22)
+
+        Column {
+          id: diffCardCol
+          anchors.fill: parent
+          anchors.margins: Style.space(7)
+          spacing: Style.space(5)
+
+          RowLayout {
+            width: parent.width
+
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("label.diff")
+              color: Commons.Color.popups.text
+              opacity: 0.65
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              Layout.fillWidth: true
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              text: root.changesCount === 1 ? "1 change" : (String(root.changesCount) + " changes")
+              color: "#7dd3fc"
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Flow {
+            width: parent.width
+            spacing: Style.space(3)
+
+            Repeater {
+              model: root.diffTokens
+
+              Rectangle {
+                readonly property string op: String(modelData.op || "equal")
+                readonly property bool isDel: op === "del"
+                readonly property bool isIns: op === "ins"
+
+                height: wTok.implicitHeight + Style.space(3)
+                width: wTok.implicitWidth + ((isDel || isIns) ? Style.space(6) : 0)
+                radius: Style.space(3)
+                color: isDel
+                  ? Qt.rgba(248 / 255, 113 / 255, 113 / 255, 0.18)
+                  : (isIns ? Qt.rgba(74 / 255, 222 / 255, 128 / 255, 0.20) : "transparent")
+
+                Text {
+                  id: wTok
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: String(modelData.text || "")
+                  color: isDel ? "#fca5a5" : (isIns ? "#86efac" : Commons.Color.popups.text)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.body
+                  font.bold: isIns
+                  font.strikeout: isDel
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Original preview (fallback when no diff tokens)
+      Rectangle {
+        visible: root.sourceText !== "" && !(root.diffTokens.length > 0 && root.hasSuggestion)
         width: parent.width
         height: origCol.implicitHeight + Style.space(14)
         radius: Style.space(8)
