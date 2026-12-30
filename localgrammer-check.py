@@ -23,6 +23,7 @@ DEFAULT_API_URL = os.environ.get(
     "LOCALGRAMMER_API_URL", "http://127.0.0.1:8089/v1/chat/completions"
 )
 DEFAULT_MODEL = os.environ.get("LOCALGRAMMER_MODEL", "localgrammer")
+MODEL_VERSION = os.environ.get("LOCALGRAMMER_MODEL_VERSION", "v2-gemma-3-1b-q4_k_m")
 MAX_INPUT_CHARS = 4000
 MAX_RESPONSE_BYTES = 128 * 1024
 TIMEOUT_SECONDS = 25
@@ -30,6 +31,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SERVER_MANAGER = SCRIPT_DIR / "localgrammer-server.py"
 STATE_DIR = Path.home() / ".local" / "state" / "localgrammer"
 FEEDBACK_FILE = STATE_DIR / "feedback.jsonl"
+
+# Protected spans preserved verbatim across LLM edits (order matters: longest/most-specific first)
+PROTECTED_SPAN_RE = re.compile(
+    r"```[\s\S]*?```|`[^`\n]+`|https?://[^\s<>)\]]+|\b[\w.+-]+@[\w-]+\.[\w.-]+\b"
+)
 
 SYSTEM_PROMPT = (
     "You are a concise, precise writing editor. Follow the editing instruction "
@@ -129,6 +135,68 @@ def call_local_llm(text: str, mode: str, api_url: str, model: str) -> tuple[bool
         return True, content, ""
     except Exception:
         return False, "", "Could not parse model response."
+
+
+def mask_protected_spans(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Replace code blocks, inline code, URLs, and emails with stable placeholders."""
+    mapping: list[tuple[str, str]] = []
+
+    def _repl(match: re.Match[str]) -> str:
+        placeholder = f"__LG{len(mapping)}__"
+        mapping.append((placeholder, match.group(0)))
+        return placeholder
+
+    return PROTECTED_SPAN_RE.sub(_repl, text), mapping
+
+
+def restore_protected_spans(text: str, mapping: list[tuple[str, str]]) -> str:
+    """Restore masked placeholders verbatim."""
+    out = text
+    for placeholder, original in mapping:
+        out = out.replace(placeholder, original)
+    return out
+
+
+def call_local_llm_paragraphs(text: str, mode: str, api_url: str, model: str) -> tuple[bool, str, str]:
+    """Process text paragraph-by-paragraph preserving exact newlines and protected spans."""
+    # Split keeping blank-line/newline separators intact
+    parts = re.split(r"(\n+)", text)
+    out_parts: list[str] = []
+
+    for part in parts:
+        if not part or part.isspace() or "\n" in part:
+            out_parts.append(part)
+            continue
+
+        lead_ws = part[: len(part) - len(part.lstrip(" \t"))]
+        trail_ws = part[len(part.rstrip(" \t")) :]
+        core = part.strip(" \t")
+        if not core:
+            out_parts.append(part)
+            continue
+
+        masked, mapping = mask_protected_spans(core)
+        # If the whole paragraph is just code/URL/email placeholders, skip LLM call
+        stripped_placeholders = masked
+        for ph, _ in mapping:
+            stripped_placeholders = stripped_placeholders.replace(ph, "")
+        if not stripped_placeholders.strip():
+            out_parts.append(part)
+            continue
+
+        ok, edited, err = call_local_llm(masked, mode, api_url, model)
+        if not ok:
+            return False, "", err
+
+        # Safety check: if the model dropped any protected placeholder, keep original paragraph
+        if any(ph not in edited for ph, _ in mapping):
+            out_parts.append(part)
+            continue
+
+        restored = restore_protected_spans(edited, mapping)
+        out_parts.append(f"{lead_ws}{restored}{trail_ws}")
+
+    return True, "".join(out_parts), ""
 
 
 def compute_word_diff(orig: str, fixed: str) -> tuple[list[dict[str, str]], list[dict], int]:
@@ -269,8 +337,11 @@ def ensure_server_running(api_url: str) -> tuple[bool, str]:
 
 
 def append_feedback(raw_json: str) -> None:
-    """Append an Accept/Reject review event locally for future v3 personalization."""
+    """Append an Accept/Reject/No-op review event locally for future v3 personalization."""
     record = json.loads(raw_json)
+    mode = str(record.get("mode") or "fix")
+    record.setdefault("prompt", MODES.get(mode, MODES["fix"]))
+    record.setdefault("model_version", MODEL_VERSION)
     record["ts"] = round(time.time(), 3)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with open(FEEDBACK_FILE, "a", encoding="utf-8") as fh:
@@ -339,7 +410,7 @@ def main() -> int:
             })
             return 0
 
-    ok, output, err = call_local_llm(text, args.mode, args.api_url, args.model)
+    ok, output, err = call_local_llm_paragraphs(text, args.mode, args.api_url, args.model)
     copied = False
     diff_tokens: list[dict[str, str]] = []
     hunks: list[dict] = []
@@ -353,6 +424,8 @@ def main() -> int:
         "ok": ok,
         "online": ok or check_health(args.api_url),
         "mode": args.mode,
+        "prompt": MODES.get(args.mode, MODES["fix"]),
+        "modelVersion": MODEL_VERSION,
         "input": text,
         "output": output,
         "diff": diff_tokens,

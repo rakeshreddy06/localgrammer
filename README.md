@@ -39,8 +39,9 @@ Alongside the inline review workflow, `localgrammer` also includes an **Omarchy 
 | `train_gemma_colab_cli.py` | Headless CLI training script used via `colab` CLI. |
 | `merge_lora.py` | Pure CPU LoRA merger (`W + (alpha / r) * (B @ A)`) for merging PEFT adapters (`adapter_model.safetensors`) into base `unsloth/gemma-3-1b-it` without a GPU. |
 | `v2_eval_summary.json` | Saved Before vs. After evaluation metrics from the completed v2 L4 training run. |
-| `localgrammer-check.py` | Python CLI bridge reading Wayland selection/clipboard/stdin, auto-starting `llama-server` on demand, computing word/punctuation diffs & selectable edit hunks, and logging local Accept/Reject feedback. |
+| `localgrammer-check.py` | Python CLI bridge reading Wayland selection/clipboard/stdin, auto-starting `llama-server` on demand, preserving `` `code` ``/URLs/emails/newlines across paragraphs, computing word/punctuation diffs & selectable edit hunks, and logging local feedback with `prompt` + `model_version`. |
 | `localgrammer-server.py` | On-demand `llama-server` lifecycle manager with a **5-minute idle shutdown watchdog** (`--ensure`, `--status`, `--stop`) to save RAM and battery. |
+| `prepare_v3_dataset.py` | Deduplicates local `~/.local/state/localgrammer/feedback.jsonl` and exports `v3_custom_pairs.jsonl` (gitignored for privacy) merged with lowercase/multi-sentence/tech edge-case seeds for v3 LoRA training. |
 | `localgrammer-inline.sh` | Hyprland hotkey driver: captures selection (PID-guarded lock dir, clipboard backup/restore, trimmed latency), launches the review chip, and pastes only accepted changes inline. |
 | `localgrammer-review.qml` | Standalone Quickshell `WlrLayershell` overlay chip with **per-hunk selective Accept/Reject**, live `Result:` preview, and **in-chip mode switcher** (`1 Fix`, `2 Concise`, `3 Polish`, `4 Pro`). |
 | `localgrammer-tip.sh` | Optional notification-toast variant using `omarchy-notification-send`. |

@@ -20,8 +20,10 @@ checkpoints*/
 # Cloned helper tool (nested git repo)
 llama_cpp_conv/
 
-# Runtime logs, locks & temp files
+# Runtime logs, locks, personal feedback exports & temp files
 *.log
 *.lock
 *.lock.d/
+v3_custom_pairs.jsonl
+feedback.jsonl
 .DS_Store

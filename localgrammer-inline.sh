@@ -104,6 +104,14 @@ ORIG_TRIM="$(printf '%s' "$TEXT" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 OUT_TRIM="$(printf '%s' "$OUTPUT" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
 if [[ "$ORIG_TRIM" == "$OUT_TRIM" ]]; then
+  # Log no-op ("Looks good") checks locally so false negatives can be audited for v3
+  jq -nc \
+    --arg mode "fix" \
+    --arg input "$ORIG_TRIM" \
+    --arg suggested "$OUT_TRIM" \
+    --arg final "$ORIG_TRIM" \
+    '{mode: $mode, input: $input, suggested: $suggested, final: $final, decision: "looks_good", accepted_hunks: [], rejected_hunks: []}' \
+    | python3 "$HELPER" --log-feedback >/dev/null 2>&1 || true
   restore_clipboard
   omarchy-osd -i "󰓆" -m "Looks good" -d 1200 >/dev/null 2>&1 || true
   exit 0
