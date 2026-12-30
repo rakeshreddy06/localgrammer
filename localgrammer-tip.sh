@@ -4,7 +4,8 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/share/omarchy/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 exec 2>>/tmp/localgrammer-tip.log
 
-HELPER="/home/rakesh/Projects/localgrammer/localgrammer-check.py"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER="$SCRIPT_DIR/localgrammer-check.py"
 LAST_FIX_FILE="/tmp/localgrammer-last-fix.txt"
 
 if [[ "${1:-}" == "--copy-last" ]]; then
@@ -53,5 +54,5 @@ else
   printf '%s' "$OUT_TRIM" > "$LAST_FIX_FILE"
   omarchy-notification-send --app-name "localgrammer" -g "󰓆" -u normal -r "$NOTIF_ID" -t 12000 \
     "Suggested fix" "$OUT_TRIM" \
-    --action "Copy Fix" /home/rakesh/Projects/localgrammer/localgrammer-tip.sh --copy-last
+    --action "Copy Fix" "$SCRIPT_DIR/localgrammer-tip.sh" --copy-last
 fi

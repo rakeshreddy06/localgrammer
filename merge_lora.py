@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 from pathlib import Path
@@ -10,24 +11,30 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file, save_file
 
-BASE_DIR = Path("/home/rakesh/Projects/localgrammer/base_gemma3")
-ADAPTER_DIR = Path("/home/rakesh/Projects/localgrammer/adapters/localgrammer-gemma-v2-lora-final")
-OUT_DIR = Path("/home/rakesh/Projects/localgrammer/merged_gemma3_v2")
-
 
 def main() -> None:
-    cfg = json.loads((ADAPTER_DIR / "adapter_config.json").read_text())
+    parser = argparse.ArgumentParser(description="Merge a PEFT LoRA adapter into a base safetensors model on CPU")
+    parser.add_argument("--base", type=Path, required=True, help="Path to base HF model directory (with model.safetensors)")
+    parser.add_argument("--adapter", type=Path, required=True, help="Path to PEFT LoRA adapter directory")
+    parser.add_argument("--out", type=Path, required=True, help="Output directory for merged HF model")
+    args = parser.parse_args()
+
+    base_dir: Path = args.base
+    adapter_dir: Path = args.adapter
+    out_dir: Path = args.out
+
+    cfg = json.loads((adapter_dir / "adapter_config.json").read_text())
     r = float(cfg["r"])
     alpha = float(cfg["lora_alpha"])
     scaling = alpha / r
     print(f"LoRA config: r={r}, lora_alpha={alpha}, scaling={scaling}", flush=True)
 
     print("Loading base weights...", flush=True)
-    base_state = load_file(str(BASE_DIR / "model.safetensors"), device="cpu")
+    base_state = load_file(str(base_dir / "model.safetensors"), device="cpu")
     print(f"  Loaded {len(base_state)} base tensors", flush=True)
 
     print("Loading LoRA adapter weights...", flush=True)
-    lora_state = load_file(str(ADAPTER_DIR / "adapter_model.safetensors"), device="cpu")
+    lora_state = load_file(str(adapter_dir / "adapter_model.safetensors"), device="cpu")
     print(f"  Loaded {len(lora_state)} adapter tensors", flush=True)
 
     pairs: dict[str, dict[str, torch.Tensor]] = {}
@@ -58,11 +65,10 @@ def main() -> None:
 
     print(f"Successfully merged {merged_count} LoRA layers.", flush=True)
 
-    if OUT_DIR.exists():
-        shutil.rmtree(OUT_DIR)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Copy config & tokenizer files (prefer adapter's tokenizer/chat template where present)
     for fname in [
         "config.json",
         "generation_config.json",
@@ -73,14 +79,14 @@ def main() -> None:
         "tokenizer.model",
         "tokenizer_config.json",
     ]:
-        src = ADAPTER_DIR / fname if (ADAPTER_DIR / fname).exists() else BASE_DIR / fname
+        src = adapter_dir / fname if (adapter_dir / fname).exists() else base_dir / fname
         if src.exists():
-            shutil.copy2(src, OUT_DIR / fname)
+            shutil.copy2(src, out_dir / fname)
 
     print("Saving merged model.safetensors...", flush=True)
-    save_file(base_state, str(OUT_DIR / "model.safetensors"), metadata={"format": "pt"})
-    size_mb = (OUT_DIR / "model.safetensors").stat().st_size / (1024 * 1024)
-    print(f"Saved merged HF model to {OUT_DIR} ({size_mb:.1f} MB)", flush=True)
+    save_file(base_state, str(out_dir / "model.safetensors"), metadata={"format": "pt"})
+    size_mb = (out_dir / "model.safetensors").stat().st_size / (1024 * 1024)
+    print(f"Saved merged HF model to {out_dir} ({size_mb:.1f} MB)", flush=True)
 
 
 if __name__ == "__main__":

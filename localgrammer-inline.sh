@@ -4,8 +4,9 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/share/omarchy/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 exec 2>>/tmp/localgrammer-inline.log
 
-HELPER="/home/rakesh/Projects/localgrammer/localgrammer-check.py"
-REVIEW_QML="/home/rakesh/Projects/localgrammer/localgrammer-review.qml"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER="$SCRIPT_DIR/localgrammer-check.py"
+REVIEW_QML="$SCRIPT_DIR/localgrammer-review.qml"
 REVIEW_JSON="/tmp/localgrammer-review.json"
 DECISION_FILE="/tmp/localgrammer-decision.json"
 LOCK_DIR="/tmp/localgrammer-inline.lock.d"

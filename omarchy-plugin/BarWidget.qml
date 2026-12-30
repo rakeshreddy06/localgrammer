@@ -26,7 +26,7 @@ BarWidget {
   property string errorText: ""
   property string lastCheckedText: ""
 
-  readonly property string helperPath: "/home/rakesh/Projects/localgrammer/localgrammer-check.py"
+  readonly property string helperPath: String(setting("helperPath", "__LOCALGRAMMER_HOME__/localgrammer-check.py"))
 
   Component.onCompleted: {
     if (autoWatch) {

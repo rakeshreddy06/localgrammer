@@ -36,7 +36,10 @@ PanelWindow {
   property bool decided: false
   property string pendingDecisionJson: ""
 
-  readonly property string helperPath: "/home/rakesh/Projects/localgrammer/localgrammer-check.py"
+  readonly property string helperPath: {
+    var raw = String(Qt.resolvedUrl("localgrammer-check.py"))
+    return raw.indexOf("file://") === 0 ? decodeURIComponent(raw.slice(7)) : raw
+  }
 
   readonly property int clampedX: Math.max(16, Math.min(posX - Math.round(cardWidth / 2), Math.max(16, monW - cardWidth - 16)))
   readonly property int clampedY: {

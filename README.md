@@ -1,6 +1,10 @@
 # localgrammer
 
-**100% offline, privacy-first writing assistant & inline grammar fixer for Omarchy (Hyprland/Wayland)** — powered by a **QLoRA fine-tuned Gemma 3 1B** running locally via `llama.cpp` on CPU (~769 MB `Q4_K_M` GGUF, ~879 ms average latency on an AMD Ryzen 7 5700U).
+**Local-first, human-in-the-loop writing assistant for Omarchy (Hyprland/Wayland)** — powered by a **QLoRA fine-tuned Gemma 3 1B** running locally via `llama.cpp` on CPU (~769 MB `Q4_K_M` GGUF, ~879 ms average latency on an AMD Ryzen 7 5700U).
+
+All editing and feedback collection run **100% offline on your laptop**. Optional future fine-tuning in Google Colab only uses the reviewed, deduplicated dataset you explicitly choose to upload.
+
+> **Demo:** Highlight text → **`Alt + G`** → toggle individual word/punctuation fixes → **`Enter`** to apply inline *(trimmed demo GIF/video coming soon).*
 
 ---
 
@@ -74,6 +78,8 @@ Alongside the inline review workflow, `localgrammer` also includes an **Omarchy 
 | **JFLEG BLEU** *(200 sents, higher = better)* | `67.07` | **`81.96`** | **`+14.89`** |
 | **Clean Overcorrection Rate** *(100 sents, lower = better)* | `100.0%` | **`52.0%`** | **`-48.0 pts`** |
 
+> **Current limitation:** Clean overcorrection is still **`52.0%`** (down from `100%`), meaning the 1B model can occasionally tweak already-valid or terse technical sentences (e.g., inserting `"The"` before `"Cargo build..."`). That is why `localgrammer` ships with **per-hunk selective Accept/Reject** and targets `< 20%` overcorrection in v3.
+
 ---
 
 ## Local Merge, Quantization & Live Verification
@@ -100,9 +106,28 @@ Measured via `localgrammer-check.py` against `llama-server -c 2048 -t 8 --cache-
 
 ---
 
-## Setup & Usage (Omarchy / Hyprland)
+## Quick Start (One-Command Install on Omarchy / Hyprland)
 
-### 1. On-demand inference server (auto-starts & unloads after 5 min idle)
+```bash
+git clone https://github.com/rakeshreddy06/localgrammer.git
+cd localgrammer
+./install.sh --bind
+```
+
+`install.sh` checks CLI dependencies (`python3`, `jq`, `wl-paste`, `wl-copy`, `wtype`, `qs`, `hyprctl`, `llama-server`), installs the Omarchy bar widget (`rakesh.localgrammer`) with portable paths, and adds the **`Alt + G`** binding to `~/.config/hypr/bindings.lua`.
+
+### Model Weights
+Place the quantized **`Q4_K_M` GGUF** (~769 MB) at:
+```text
+~/Models/localgrammer-gemma-v2-Q4_K_M.gguf
+```
+- **Download:** *(Attach `localgrammer-gemma-v2-Q4_K_M.gguf` as a GitHub Release asset or download from your own Drive/HF Hub.)*
+- **Or train your own:** Open `train_gemma_localgrammer_v2_l4.ipynb` in Google Colab (NVIDIA L4, ~41.5 min) and merge locally with:
+  ```bash
+  python3 merge_lora.py --base ./base_gemma3 --adapter ./adapters/localgrammer-gemma-v2-lora-final --out ./merged_gemma3_v2
+  ```
+
+### On-demand inference server (auto-starts & unloads after 5 min idle)
 `localgrammer-check.py` automatically calls `localgrammer-server.py --ensure` on your first request — no manual daemon required! You can inspect or stop it anytime:
 ```bash
 python3 localgrammer-server.py --status
@@ -114,24 +139,6 @@ Or run `llama-server` manually:
 ~/.local/bin/llama-server \
   -m ~/Models/localgrammer-gemma-v2-Q4_K_M.gguf \
   --host 127.0.0.1 --port 8089 -c 2048 -t 8 --cache-prompt --log-disable
-```
-
-### 2. Install the Omarchy bar widget
-```bash
-mkdir -p ~/.config/omarchy/plugins/rakesh.localgrammer
-cp -r omarchy-plugin/* ~/.config/omarchy/plugins/rakesh.localgrammer/
-omarchy plugin validate ~/.config/omarchy/plugins/rakesh.localgrammer
-omarchy bar put rakesh.localgrammer --section right
-```
-
-### 3. Bind the inline Accept/Decline hotkey (`~/.config/hypr/bindings.lua`)
-```lua
--- localgrammer inline fix (shows Accept/Decline chip near cursor)
-o.bind("ALT + G", "localgrammer inline fix", "/path/to/localgrammer-inline.sh")
-```
-Then reload Hyprland:
-```bash
-hyprctl reload
 ```
 
 ### 4. Use it
@@ -156,7 +163,9 @@ Every Accept/Reject decision is logged **100% locally** to `~/.local/state/local
 
 ## Continuous Fine-Tuning Loop (v3 & Beyond)
 
-Every time you use **`Alt + G`**, your selective Accept/Reject decisions improve the next version of the model **without ever sending your writing to the cloud**:
+This is a **human-in-the-loop supervised fine-tuning (SFT) loop** (not online learning or RLHF): every time you use **`Alt + G`**, your selective Accept/Reject decisions accumulate locally in `feedback.jsonl`, and you periodically run a reviewed QLoRA fine-tune to specialize future model versions to your writing preferences.
+
+*(Privacy note: inference and feedback logging are 100% local. Only if you choose to run optional fine-tuning on Google Colab do you upload the reviewed `v3_custom_pairs.jsonl` dataset.)*
 
 ```mermaid
 flowchart LR
@@ -190,7 +199,7 @@ flowchart LR
    - *(Optional fast personalization pass: start from your saved `v2` LoRA adapter with a lower LR like `3e-5` instead of retraining all 100k rows from scratch!)*
 5. **Merge & quantize locally (~34 s on CPU):**
    ```bash
-   python3 merge_lora.py
+   python3 merge_lora.py --base ./base_gemma3 --adapter ./adapters/localgrammer-gemma-v3-lora-final --out ./merged_gemma3_v3
    # Convert merged HF safetensors -> BF16 GGUF -> Q4_K_M in ~/Models/
    ```
 6. **Promote only if v3 beats v2** across all 3 objectives:
@@ -201,8 +210,15 @@ flowchart LR
 
 ---
 
+## License
+- **Code & scripts:** Released under the [MIT License](LICENSE).
+- **Model weights:** Gemma 3 1B base and fine-tuned weights are governed by [Google's Gemma Terms of Use](https://ai.google.dev/gemma/terms).
+- **Datasets:** Third-party training datasets (`c4_200m`, **CoEdIT**, `wi_locness`, `jfleg`) remain under their respective upstream licenses.
+
+---
+
 ## Roadmap
+- **Public GGUF release** hosted on GitHub Releases / Hugging Face Hub for one-command download.
 - **v3 fine-tuning pass** trained on live `feedback.jsonl`, exact live prompts, lowercase multi-sentence paragraphs, and tighter minimal-edit filtering (target: clean overcorrection `< 20%`).
 - **Dedicated hotkeys** for `concise`, `polish`, and `professional` modes alongside in-chip `1`–`4` switching.
 - **Optional browser extension / editor plugin** talking to the same `127.0.0.1:8089` endpoint for live typing-pause underlines.
-- **One-command installer & public GGUF release** (GitHub Release / Hugging Face Hub).
