@@ -103,7 +103,7 @@ PanelWindow {
       width: win.cardWidth
       implicitHeight: contentCol.implicitHeight + 24
       radius: 12
-      color: Qt.rgba(16 / 255, 24 / 255, 41 / 255, 0.95)
+      color: Qt.rgba(16 / 255, 24 / 255, 41 / 255, 0.99)
       border.width: 1
       border.color: Qt.rgba(148 / 255, 197 / 255, 255 / 255, 0.28)
 
