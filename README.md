@@ -154,8 +154,55 @@ Every Accept/Reject decision is logged **100% locally** to `~/.local/state/local
 
 ---
 
+## Continuous Fine-Tuning Loop (v3 & Beyond)
+
+Every time you use **`Alt + G`**, your selective Accept/Reject decisions improve the next version of the model **without ever sending your writing to the cloud**:
+
+```mermaid
+flowchart LR
+    A["Use Alt + G daily"] --> B["Local log\nfeedback.jsonl"]
+    B --> C["prepare_v3_dataset.py\n(dedupe + add edge-case seeds)"]
+    C --> D["Review & scrub\nv3_custom_pairs.jsonl"]
+    D --> E["Upload to Drive &\nrun Colab QLoRA v3 (L4)"]
+    E --> F["Benchmark vs v2\n(GLEU, Overcorrection, latency)"]
+    F --> G["Merge + quantize Q4_K_M\n& swap into ~/Models/"]
+```
+
+### How to run your next fine-tune
+1. **Collect real feedback locally** — Use **`Alt + G`** normally for days/weeks. Every `accept`, partial-hunk edit, `decline`, and `looks_good` (no-op) check is appended to `~/.local/state/localgrammer/feedback.jsonl` with exact `mode`, `prompt`, `model_version`, `accepted_hunks`, and `rejected_hunks`.
+   *(Tip: Aim for ~100–500 unique real decisions before a new fine-tune pass.)*
+2. **Build & deduplicate the custom dataset:**
+   ```bash
+   python3 prepare_v3_dataset.py
+   ```
+   This collapses duplicate retries (keeping your latest decision per `(mode, input)`), turns accepted & partial-hunk edits into gold pairs, merges targeted lowercase/multi-sentence/tech seeds using the **exact live prompts**, and writes `v3_custom_pairs.jsonl` (gitignored so personal text is never committed).
+3. **Review for privacy** — Open `v3_custom_pairs.jsonl` and remove any sensitive emails, names, or secrets before uploading.
+4. **Upload & train v3 on Colab (NVIDIA L4, `bf16`):**
+   - Upload `v3_custom_pairs.jsonl` to `MyDrive/localgrammer/custom_pairs.jsonl` (matching `DRIVE_ROOT` inside the notebook).
+   - Open `train_gemma_localgrammer_v2_l4.ipynb` on Colab L4 and update:
+     - **`SYSTEM_PROMPT` / `fix` instruction** to match live `localgrammer-check.py` (`"Fix grammar, spelling, capitalization, and punctuation errors in this text"`).
+     - **Training mix priorities for v3:**
+       - Pure minimal-edit `fix` pairs (tight edit-distance cap; drop heavy `paraphrase`/`coherence` from `fix` mode).
+       - **Lowercase → proper-case** multi-sentence paragraphs (~5–10%) so the model never skips missing capitals.
+       - **Code-mixed & terse tech lines** (e.g., `PR merged.`, `Cargo build succeeded...`, `__LG0__` placeholders).
+       - **Slightly higher identity ratio (~20–25%)** on clean sentences to push clean overcorrection rate below `20%`.
+     - **Output paths:** Bump `CHECKPOINT_DIR`, `LORA_FINAL_DIR`, and `GGUF_DRIVE_OUT` to `v3` so `v2` stays backed up.
+   - *(Optional fast personalization pass: start from your saved `v2` LoRA adapter with a lower LR like `3e-5` instead of retraining all 100k rows from scratch!)*
+5. **Merge & quantize locally (~34 s on CPU):**
+   ```bash
+   python3 merge_lora.py
+   # Convert merged HF safetensors -> BF16 GGUF -> Q4_K_M in ~/Models/
+   ```
+6. **Promote only if v3 beats v2** across all 3 objectives:
+   - **Accuracy:** Higher held-out **JFLEG GLEU** (`v2` baseline: `41.19`)
+   - **Meaning preservation:** Lower **Clean Overcorrection Rate** (`v2` baseline: `52.0%`) & zero mangled code/URLs
+   - **Latency:** Comparable or faster local **p50/p95 ms** on CPU (`v2` baseline: `879 ms avg`)
+7. **Hot-swap cleanly:** Point `LOCALGRAMMER_MODEL_PATH` (or replace `~/Models/localgrammer-gemma-v2-Q4_K_M.gguf`) and run `python3 localgrammer-server.py --stop` — the next **`Alt + G`** press auto-starts the new model!
+
+---
+
 ## Roadmap
-- **Auto-start `llama-server`** via a `systemd --user` unit on login.
-- **v3 dataset pass** targeting casual developer/chat typos (e.g., `iam`, `it is` inversion, Slack shorthand) and lowering clean overcorrection below `20%`.
-- **Dedicated hotkeys** for `concise`, `polish`, and `professional` modes.
+- **v3 fine-tuning pass** trained on live `feedback.jsonl`, exact live prompts, lowercase multi-sentence paragraphs, and tighter minimal-edit filtering (target: clean overcorrection `< 20%`).
+- **Dedicated hotkeys** for `concise`, `polish`, and `professional` modes alongside in-chip `1`–`4` switching.
 - **Optional browser extension / editor plugin** talking to the same `127.0.0.1:8089` endpoint for live typing-pause underlines.
+- **One-command installer & public GGUF release** (GitHub Release / Hugging Face Hub).
